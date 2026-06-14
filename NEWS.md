@@ -1,3 +1,29 @@
+# joineRML 0.4.8
+
+## Bug fixes
+
+-   `bootSE()` parallel branch condition was `ncores >= 1L` (always `TRUE`), making the serial code path with the progress bar unreachable. Corrected to `ncores > 1L`.
+
+-   `mjoint()` now correctly throttles the number of threads used by `RcppArmadillo` during the MCEM algorithm via `armadillo_throttle_cores()` (restored on exit).
+
+-   `simData()` now uses `drop = FALSE` when subsetting the random effects matrices in the Gompertz (`model = "intslope"`) survival-time calculation, preventing a latent dimension-dropping error when only a single subject remains in the branch.
+
+-   Internal initial-value calculation for the survival sub-model (`initsSurv()`) no longer relies on a leaked loop variable when indexing `timeVar`; it now uses the (outcome-invariant) first time variable explicitly in the balanced-data case.
+
+## Minor improvements
+
+-   `plot.ranef.mjoint()` now uses `geom_errorbar(orientation = "y")` instead of the deprecated `geom_errorbarh()`, eliminating ggplot2 4.0 deprecation warnings.
+
+-   `simData()` now reports the simulated event rate via `message()` rather than `cat()`, so output can be suppressed with `suppressMessages()`.
+
+-   `vcov.mjoint()` now warns when it falls back to the Moore-Penrose pseudo-inverse, as the approximate standard errors may be unreliable in that case.
+
+-   Fixed documentation typos: "left hand-hand side" in `mjoint()`, "comprised on" in the package description, and "The choice os" in `dynSurv()` and `dynLong()`.
+
+## Dependency changes
+
+-   Minimum R version raised to 4.1.0.
+
 # joineRML 0.4.7
 
 ## Housekeeping

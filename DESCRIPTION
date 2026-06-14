@@ -2,7 +2,7 @@ Package: joineRML
 Type: Package
 Title: Joint Modelling of Multivariate Longitudinal Data and
         Time-to-Event Outcomes
-Version: 0.4.7
+Version: 0.4.8
 Authors@R: c(
     person("Graeme L.", "Hickey", email = "graemeleehickey@gmail.com", 
         role = c("cre", "aut"),
@@ -39,28 +39,34 @@ Description: Fits the joint model proposed by Henderson and colleagues (2000)
     Maximization algorithm. This project was funded by the Medical Research Council 
     (Grant number MR/M013227/1).
 License: GPL-3 | file LICENSE
-URL: https://github.com/graemeleehickey/joineRML
+URL: https://graemeleehickey.github.io/joineRML/,
+        https://github.com/graemeleehickey/joineRML,
+        https://CRAN.R-project.org/package=joineRML
 BugReports: https://github.com/graemeleehickey/joineRML/issues
 LazyData: true
-Depends: R (>= 3.6.0), nlme, survival
+Depends: R (>= 4.1.0), nlme, survival
 Imports: cobs, doParallel, foreach, generics, ggplot2, graphics, lme4
         (>= 1.1-8), MASS, Matrix, mvtnorm, parallel, randtoolbox, Rcpp
         (>= 0.12.7), RcppArmadillo, stats, tibble, utils
 LinkingTo: Rcpp, RcppArmadillo
-RoxygenNote: 7.3.2
-Suggests: bindrcpp, dplyr, JM, joineR, knitr, rmarkdown, testthat
+RoxygenNote: 7.3.3
+Suggests: dplyr, JM, joineR, knitr, pkgdown, rmarkdown, testthat (>=
+        3.0.0)
 VignetteBuilder: knitr
+Config/testthat/edition: 3
 NeedsCompilation: yes
-Packaged: 2025-02-04 15:47:38 UTC; hickeg3
-Author: Graeme L. Hickey [cre, aut] (<https://orcid.org/0000-0002-4989-0054>),
-  Pete Philipson [aut] (<https://orcid.org/0000-0001-7846-0208>),
-  Andrea Jorgensen [ctb] (<https://orcid.org/0000-0002-6977-9337>),
-  Ruwanthi Kolamunnage-Dona [aut]
-    (<https://orcid.org/0000-0003-3886-6208>),
-  Paula Williamson [ctb] (<https://orcid.org/0000-0001-9802-6636>),
+Packaged: 2026-06-13 20:04:50 UTC; hickeg3
+Author: Graeme L. Hickey [cre, aut] (ORCID:
+    <https://orcid.org/0000-0002-4989-0054>),
+  Pete Philipson [aut] (ORCID: <https://orcid.org/0000-0001-7846-0208>),
+  Andrea Jorgensen [ctb] (ORCID: <https://orcid.org/0000-0002-6977-9337>),
+  Ruwanthi Kolamunnage-Dona [aut] (ORCID:
+    <https://orcid.org/0000-0003-3886-6208>),
+  Paula Williamson [ctb] (ORCID: <https://orcid.org/0000-0001-9802-6636>),
   Dimitris Rizopoulos [ctb, dtc] (data/renal.rda, R/hessian.R, R/vcov.R),
-  Alessandro Gasparini [aut] (<https://orcid.org/0000-0002-8319-7624>),
+  Alessandro Gasparini [aut] (ORCID:
+    <https://orcid.org/0000-0002-8319-7624>),
   Medical Research Council [fnd] (Grant number: MR/M013227/1)
 Maintainer: Graeme L. Hickey <graemeleehickey@gmail.com>
 Repository: CRAN
-Date/Publication: 2025-02-04 16:30:02 UTC
+Date/Publication: 2026-06-14 05:10:12 UTC
