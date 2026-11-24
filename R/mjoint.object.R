@@ -6,7 +6,7 @@
 #'   have methods for the generic functions \code{coef}, \code{logLik},
 #'   \code{plot}, \code{print}, \code{ranef}, \code{fixef}, \code{summary},
 #'   \code{AIC}, \code{getVarCov}, \code{vcov}, \code{confint}, \code{sigma},
-#'   \code{fitted}, \code{residuals}, and \code{formula}.
+#'   \code{fitted}, \code{residuals}, \code{formula}, \code{nobs}, \code{terms}, \code{model.frame}, and \code{model.matrix}.
 #'
 #' @author Graeme L. Hickey (\email{graemeleehickey@@gmail.com})
 #' @keywords multivariate survival
@@ -21,8 +21,7 @@
 #'
 #'     \item{\code{D}}{the variance-covariance matrix of the random effects.}
 #'
-#'     \item{\code{sigma2}}{the measurement error standard deviations for the
-#'     linear mixed effects sub-model.}
+#'     \item{\code{sigma2}}{the residual (measurement error) variances for the linear mixed effects sub-models. Their square roots are returned by \code{sigma()} and reported by \code{summary()} and \code{glance()}.}
 #'
 #'     \item{\code{haz}}{the estimated baseline hazard values for each unique
 #'     failure time. Note that this is the \emph{centered} hazard, equivalent to
@@ -52,6 +51,10 @@
 #'   \item{\code{data}}{a list of data.frames for each longitudinal outcome.}
 #'
 #'   \item{\code{survData}}{a data.frame of the time-to-event dataset.}
+#'
+#'   \item{\code{model.frames}}{evaluated model frames for each longitudinal fixed-effects formula and the event formula. Longitudinal frames also retain the fitted factor contrasts. Used by \code{terms()}, \code{model.frame()}, and \code{model.matrix()}.}
+#'
+#'   \item{\code{designs}}{saved terms, factor levels, contrast matrices, and column names for the longitudinal fixed-effects, random-effects, and event designs. These preserve the fitted transformations and factor coding during prediction.}
 #'
 #'   \item{\code{timeVar}}{a character string vector of length K denoting the
 #'   column name(s) for time in \code{data}.}
@@ -91,18 +94,20 @@
 #'   \item{\code{log.lik0}}{the combined log-likelihood from separate sub-model
 #'   fits.}
 #'
-#'   \item{\code{log.lik}}{the log-likelihood from the joint model fit.}
+#'   \item{\code{log.lik}}{the estimated log-likelihood evaluated at the returned joint model coefficients, including when convergence was not achieved.}
 #'
-#'   \item{\code{ll.hx}}{a vector of the log-likelihood values for each MCEM
-#'   algorithm interaction.}
+#'   \item{\code{ll.hx}}{a vector of the estimated log-likelihood values before each MCEM parameter update. The separate \code{log.lik} component is evaluated after the final update.}
 #'
 #'   \item{\code{control}}{a list of control parameters used in the estimation
 #'   of the joint model. See \code{\link{mjoint}} for details.}
 #'
-#'   \item{\code{finalnMC}}{the final number of Monte Carlo samples required
-#'   prior to convergence.}
+#'   \item{\code{finalnMC}}{the number of Monte Carlo samples requested for the final likelihood evaluation and, when available, the post-fit statistics.}
+#'
+#'   \item{\code{dmats}}{the longitudinal, survival, and random-effects design matrices and responses used in fitting. These are retained for model comparisons even when \code{pfs = FALSE}.}
 #'
 #'   \item{\code{call}}{the matched call.}
+#'
+#'   \item{\code{seed}}{the supplied random seed, or \code{NULL} if the existing R random-number state was used.}
 #'   
 #'   \item{\code{inits}}{the initial values passed as an argument in the
 #'   \code{mjoint} function.}

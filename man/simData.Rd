@@ -39,8 +39,7 @@ covariate and a binary covariate.}
 \item{gamma.y}{a vector of \code{length=K} specifying the latent association
 parameters for each longitudinal outcome.}
 
-\item{sigma2}{a vector of \code{length=K} specifying the residual standard
-errors.}
+\item{sigma2}{a vector of \code{length=K} specifying the residual variances. For example, \code{sigma2 = c(0.25, 4)} gives residual standard deviations of 0.5 and 2.}
 
 \item{D}{a positive-definite matrix specifying the variance-covariance
 matrix. If \code{model='int'}, the matrix has dimension \code{dim=c(K, K)},
@@ -109,6 +108,8 @@ The function \code{simData} simulates data from a joint model,
   to simulate the failure time.}
 
   }
+
+  Observed times are the minimum of the generated event and censoring times, including administrative censoring when requested. A finite event at or before the censoring time is recorded as an event; an infinite event time is not. Datasets with no observed events are returned without altering any subject's status, although they cannot be fitted with \code{\link{mjoint}}.
 }
 \examples{
 beta <- rbind(c(0.5, 2, 1, 1),

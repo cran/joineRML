@@ -37,7 +37,6 @@ hvd <- heart.valve[!is.na(heart.valve$grad) & !is.na(heart.valve$lvmi), ]
 hvd <- hvd[hvd$num <= 50, ]
 
 ## ----hvd_model_fit------------------------------------------------------------
-set.seed(12345)
 fit <- mjoint(
   formLongFixed = list("grad" = log.grad ~ time + sex + hs, 
                        "lvmi" = log.lvmi ~ time + sex),
@@ -46,7 +45,8 @@ fit <- mjoint(
   formSurv = Surv(fuyrs, status) ~ age,
   data = list(hvd, hvd),
   inits = list("gamma" = c(0.11, 1.51, 0.80)),
-  timeVar = "time")
+  timeVar = "time",
+  seed = 12345)
 
 ## ----hvd_model_summary--------------------------------------------------------
 summary(fit)
@@ -60,6 +60,20 @@ head(ranef(fit))
 ## ----hvd_model_conv, fig.height=8, fig.width=7.25-----------------------------
 plot(fit, params = "gamma")
 plot(fit, params = "beta")
+
+## ----hvd_model_reduced--------------------------------------------------------
+fit.reduced <- update(fit,
+  formLongFixed = list("grad" = log.grad ~ time + sex,
+                       "lvmi" = log.lvmi ~ time + sex),
+  pfs = FALSE,
+  seed = 23456)
+
+## ----hvd_model_comparison-----------------------------------------------------
+comparison <- anova(fit.reduced, fit)
+knitr::kable(comparison, digits = 4)
+
+## ----hvd_model_comparison_descriptive-----------------------------------------
+anova(fit.reduced, fit, test = FALSE)
 
 ## ----joineR_require, echo=FALSE, message=FALSE--------------------------------
 joineR_available <- require(joineR)
@@ -85,12 +99,12 @@ fit.joiner <- joint(data = hvd.jd,
 summary(fit.joiner)
 
 ## ----joineRML-----------------------------------------------------------------
-set.seed(123)
 fit.joinerml <- mjoint(formLongFixed = log.lvmi ~ time + age,
                        formLongRandom = ~ time | num,
                        formSurv = Surv(fuyrs, status) ~ age,
                        data = hvd,
-                       timeVar = "time")
+                       timeVar = "time",
+                       seed = 123)
 
 summary(fit.joinerml)
 

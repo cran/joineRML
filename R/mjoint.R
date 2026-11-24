@@ -15,11 +15,13 @@
 #'   formula is given (either as a list of length 1 or a formula), then it is
 #'   assumed that a standard univariate joint model is being fitted.
 #' @param formLongRandom a list of one-sided formulae specifying the model for
-#'   the random effects effects of each longitudinal outcome. The length of the
-#'   list must be equal to \code{formLongFixed}.
-#' @param formSurv a formula specifying the proportional hazards regression
-#'   model (not including the latent association structure). See
-#'   \code{\link[survival]{coxph}} for examples.
+#'   the random effects of each longitudinal outcome. The length of the
+#'   list must be equal to \code{formLongFixed}. Transformations of time such as
+#'   \code{poly()}, \code{splines::ns()}, \code{splines::bs()}, and \code{scale()}
+#'   retain their fitted basis at event and prediction times. Other transformations
+#'   that depend on the data must support \code{\link[stats]{makepredictcall}}
+#'   or use fixed constants.
+#' @param formSurv A formula specifying the proportional hazards regression model for baseline covariates, with one common baseline hazard. The latent association structure is added separately. The response must be right-censored survival data with at least one observed event. Ordinary covariate terms, including factors, interactions, and unpenalised transformations, are supported. Cox-specific terms \code{strata()}, \code{offset()}, \code{cluster()}, \code{tt()}, \code{frailty()}, \code{pspline()}, and \code{ridge()}, and other penalised terms, are not supported and are rejected before fitting. This also applies when these calls include a package prefix, such as \code{survival::strata()} or \code{stats::offset()}.
 #' @param data a list of \code{data.frame} objects for each longitudinal outcome
 #'   in which to interpret the variables named in the \code{formLongFixed} and
 #'   \code{formLongRandom}. The \code{list} structure enables one to include
@@ -28,9 +30,11 @@
 #'   each patient, then a \code{data.frame} object can be given instead of a
 #'   \code{list}. It is assumed that each data frame is in long format. \code{tibble}
 #'   objects are automatically converted to plain \code{data.frame} objects.
+#'   Subject IDs must be non-missing and identify the same subjects in every dataset. Subjects are matched by their ID labels, independently of row order or factor-level order.
 #' @param survData a \code{data.frame} in which to interpret the variables named
 #'   in the \code{formSurv}. This is optional, and if not given, the required
 #'   data is searched for in \code{data}. Default is \code{survData=NULL}.
+#'   If supplied, it must contain exactly one record per subject and the same subject IDs as the longitudinal data. Missing values in variables used by the survival model are not supported.
 #' @param timeVar a character string indicating the time variable in the linear
 #'   mixed effects model. If there are multiple longitudinal outcomes and the
 #'   time variable is labelled differently in each model, then a character
@@ -129,6 +133,18 @@
 #'   }}
 #'
 #'   }
+#' @param seed an optional non-negative integer used to initialise random-number
+#'   generation once for the whole fit, including post-fit calculations. The
+#'   default, \code{NULL}, uses the current R random-number state as before.
+#'   When a seed is supplied, the previous state is restored on exit, including
+#'   after an error. Repeated fits with the same seed, data, settings, R
+#'   random-number generator, and software versions give the same results.
+#'   Halton integration is deterministic; the seed is also passed to Sobol
+#'   scrambling, where supported by \pkg{randtoolbox}. This argument does not
+#'   control subsequent calls to \code{\link{bootSE}}, \code{\link{dynLong}},
+#'   or \code{\link{dynSurv}}. Restoration uses \code{.Random.seed}; the cached
+#'   normal variate used by \code{normal.kind = "Box-Muller"} is not restored
+#'   (see \code{\link{Random}}).
 #' @param ... options passed to the \code{control} argument.
 #'
 #' @details Function \code{mjoint} fits joint models for time-to-event and
@@ -330,7 +346,7 @@
 #' }
 mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NULL,
                    timeVar, inits = NULL, verbose = FALSE, pfs = TRUE,
-                   control = list(), ...) {
+                   control = list(), seed = NULL, ...) {
 
   #*****************************************************
   # Preamble
@@ -338,16 +354,39 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
 
   time.start <- Sys.time()
   Call <- match.call()
-  balanced <- FALSE # assume unless proven o/w
+
+  if (!is.null(seed)) {
+    if (!is.numeric(seed) || is.complex(seed) || length(seed) != 1L ||
+        !is.finite(seed) || seed < 0 || seed > .Machine$integer.max ||
+        seed != trunc(seed)) {
+      stop("'seed' must be NULL or a single non-negative integer no greater than .Machine$integer.max")
+    }
+    seed <- as.integer(seed)
+    Call$seed <- seed
+    had.seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    if (had.seed) {
+      old.seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    }
+    on.exit({
+      if (had.seed) {
+        assign(".Random.seed", old.seed, envir = .GlobalEnv)
+      } else {
+        rm(".Random.seed", envir = .GlobalEnv)
+      }
+    }, add = TRUE)
+    # Seed once so successive EM iterations use successive random draws.
+    # RcppArmadillo's antithetic sampler uses R's random-number generator too.
+    set.seed(seed)
+  }
 
   # Limit the number of threads used by RcppArmadillo (restored on exit) to
   # respect CRAN's 2-core policy and avoid oversubscription
   RcppArmadillo::armadillo_throttle_cores()
-  on.exit(RcppArmadillo::armadillo_reset_cores(), add = TRUE)
+  # Reset threads before restoring the seed: its Rcpp wrapper enters R's RNG.
+  on.exit(RcppArmadillo::armadillo_reset_cores(), add = TRUE, after = FALSE)
 
   # Formulas do not need to be given as lists if K=1
   if (!is.list(formLongFixed)) {
-    balanced <- TRUE
     formLongFixed <- list(formLongFixed)
     formLongRandom <- list(formLongRandom)
     K <- 1
@@ -358,15 +397,12 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
   # Data does not need to a list if K=1
   # if K>1 and not a list, assume data balanced
   if (!("list" %in% class(data))) {
-    balanced <- TRUE
     data <- list(data)
     if (K > 1) {
       for (k in 2:K) {
         data[[k]] <- data[[1]]
       }
     }
-  } else {
-    balanced <- (length(unique(data)) == 1)
   }
   if (length(data) != K) {
     stop(paste("The number of datasets expected is K =", K))
@@ -382,7 +418,13 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
   })
 
   id <- as.character(nlme::splitFormula(formLongRandom[[1]], "|")[[2]])[2]
-  n <- length(unique(data[[1]][, id]))
+  for (k in seq_len(K)) {
+    if (!(id %in% names(data[[k]])) || anyNA(data[[k]][[id]])) {
+      stop("Subject IDs must be present and non-missing in every longitudinal dataset")
+    }
+  }
+  subject.ids <- sort(unique(as.character(data[[1]][[id]])))
+  n <- length(subject.ids)
 
   # In case timeVar not a vector when K>1
   if (length(timeVar) == 1 & (K > 1)) {
@@ -392,22 +434,52 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
     stop(paste("The length of timeVar must equal", K))
   }
 
-  # Order the data + id -> factor
+  # Match subjects by their labels, independently of input factor levels.
   for (k in 1:K) {
+    if (!setequal(as.character(data[[k]][[id]]), subject.ids)) {
+      stop("Every subject must have at least one measurement per each outcome")
+    }
+    data[[k]][, id] <- factor(as.character(data[[k]][[id]]), levels = subject.ids)
     data[[k]] <- data[[k]][order(xtfrm(data[[k]][, id]), data[[k]][, timeVar[k]]), ]
-    data[[k]][, id] <- as.factor(data[[k]][, id])
     data[[k]] <- droplevels(data[[k]])
   }
+  balanced <- (length(unique(data)) == 1)
 
-  # Check the same patients measured at least once for each marker
-  if (K > 1) {
-    uniq.ids <- list(sort(unique(data[[1]][, id])))
-    for (k in 2:K) {
-      uniq.ids[[k]] <- sort(unique(data[[k]][, id]))
-      if (!identical(uniq.ids[[k - 1]], uniq.ids[[k]])) {
-        stop("Every subject must have at least one measurement per each outcome")
-      }
-    }
+  if (is.null(survData)) {
+    survData <- data[[1]][!duplicated(data[[1]][, id]), ]
+  }
+  survData <- as.data.frame(survData)
+  if (!(id %in% names(survData)) || anyNA(survData[[id]])) {
+    stop("Subject IDs must be present and non-missing in survData")
+  }
+  surv.ids <- as.character(survData[[id]])
+  if (anyDuplicated(surv.ids)) {
+    stop("survData must contain exactly one record per subject")
+  }
+  if (!setequal(surv.ids, subject.ids)) {
+    stop("survData and the longitudinal data must contain the same subjects")
+  }
+  survData <- survData[match(subject.ids, surv.ids), , drop = FALSE]
+  survData[, id] <- factor(subject.ids, levels = subject.ids)
+
+  # Check the survival model before fitting either sub-model. Omitting rows
+  # here would break the correspondence with the longitudinal observations.
+  .mjoint_check_survival_formula(formSurv)
+  mf.surv <- model.frame(formSurv, data = survData, na.action = na.pass)
+  penalised <- vapply(mf.surv, inherits, logical(1), what = "coxph.penalty")
+  if (any(penalised)) {
+    stop("Penalised survival terms are not supported in 'formSurv': ",
+         paste(names(mf.surv)[penalised], collapse = ", "), ".", call. = FALSE)
+  }
+  if (anyNA(mf.surv)) {
+    stop("Missing values in the survival model are not supported")
+  }
+  surv.response <- model.response(mf.surv)
+  if (!inherits(surv.response, "Surv") || attr(surv.response, "type") != "right") {
+    stop("The survival response must be a right-censored Surv object")
+  }
+  if (!any(surv.response[, "status"] == 1)) {
+    stop("The joint survival model requires at least one observed event")
   }
 
   #*****************************************************
@@ -454,6 +526,7 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
 
   lfit <- list()
   mf.fixed <- list()
+  designs <- list(fixed = list(), random = list())
   yik <- list()
   Xik <- list()
   nk <- vector(length = K)
@@ -472,21 +545,26 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
 
     # Model frames
     mf.fixed[[k]] <- model.frame(lfit[[k]]$terms,
-                                 data[[k]][, all.vars(formLongFixed[[k]])])
+                                 data[[k]][, all.vars(formLongFixed[[k]]), drop = FALSE])
 
     # Longitudinal outcomes
     yik[[k]] <- by(model.response(mf.fixed[[k]], "numeric"), data[[k]][, id], as.vector)
 
     # X design matrix
-    Xik[[k]] <- data.frame("id" = data[[k]][, id],
-                           model.matrix(formLongFixed[[k]], data[[k]]))
+    coding <- lfit[[k]]$contrasts
+    coding <- coding[intersect(names(coding), names(mf.fixed[[k]]))]
+    X.fixed <- model.matrix(attr(mf.fixed[[k]], "terms"), mf.fixed[[k]],
+                            contrasts.arg = coding)
+    designs$fixed[[k]] <- .mjoint_design(mf.fixed[[k]], X.fixed)
+    attr(mf.fixed[[k]], "contrasts") <- designs$fixed[[k]]$contrasts
+    Xik[[k]] <- data.frame("id" = data[[k]][, id], X.fixed)
 
     # n_k (number of observations per each k)
     nk[k] <- nrow(Xik[[k]])
 
     # X design matrix (list)
     Xik.list[[k]] <- by(Xik[[k]], Xik[[k]]$id, function(u) {
-      as.matrix(u[, -1])
+      as.matrix(u[, -1, drop = FALSE])
     })
 
     # Sample size for each subject
@@ -494,27 +572,33 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
 
     # Z design matrix
     ffk <- nlme::splitFormula(formLongRandom[[k]], "|")[[1]]
-    Zik[[k]] <- data.frame("id" = data[[k]][, id], model.matrix(ffk, data[[k]]))
+    mf.random <- model.frame(ffk, data[[k]], na.action = na.fail)
+    coding <- lfit[[k]]$contrasts
+    coding <- coding[intersect(names(coding), names(mf.random))]
+    Z.random <- model.matrix(attr(mf.random, "terms"), mf.random,
+                             contrasts.arg = coding)
+    designs$random[[k]] <- .mjoint_design(mf.random, Z.random)
+    Zik[[k]] <- data.frame("id" = data[[k]][, id], Z.random)
 
     # Z design matrix (list)
     Zik.list[[k]] <- by(Zik[[k]], Zik[[k]]$id, function(u) {
-      as.matrix(u[, -1])
+      as.matrix(u[, -1, drop = FALSE])
     })
 
   }
 
   # Flatten lists to length = n
-  yi <- sapply(names(yik[[1]]), function(i) {
+  yi <- sapply(subject.ids, function(i) {
     unlist(lapply(yik, "[[", i))
   },
   USE.NAMES = TRUE, simplify = FALSE)
 
-  Xi <- sapply(names(Xik.list[[1]]), function(i) {
+  Xi <- sapply(subject.ids, function(i) {
     as.matrix(Matrix::bdiag(lapply(Xik.list, "[[", i)))
   },
   USE.NAMES = TRUE, simplify = FALSE)
 
-  Zi <- sapply(names(Zik.list[[1]]), function(i) {
+  Zi <- sapply(subject.ids, function(i) {
     as.matrix(Matrix::bdiag(lapply(Zik.list, "[[", i)))
   },
   USE.NAMES = TRUE, simplify = FALSE)
@@ -539,7 +623,7 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
   x = Xi, z = Zi,
   SIMPLIFY = FALSE)
 
-  nik <- sapply(names(nik.list[[1]]), function(i) {
+  nik <- sapply(subject.ids, function(i) {
     unlist(lapply(nik.list, "[[", i))
   },
   USE.NAMES = TRUE, simplify = FALSE)
@@ -561,12 +645,12 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
   # Time-to-event data
   #*****************************************************
 
-  if (is.null(survData)) {
-    survData <- data[[1]][!duplicated(data[[1]][, id]), ]
-  }
   survdat <- survData
 
-  sfit <- survival::coxph(formSurv, data = survdat, x = TRUE)
+  sfit <- survival::coxph(formSurv, data = survdat, x = TRUE, na.action = na.fail)
+  mf.surv <- model.frame(sfit$terms, survdat, xlev = sfit$xlevels,
+                         na.action = na.fail)
+  designs$event <- .mjoint_design(mf.surv, sfit$x, drop.intercept = TRUE)
   q <- ncol(sfit$x)
   sfit.start <- survival::survfit(sfit)
   tj <- sfit.start$time[sfit.start$n.event > 0]
@@ -641,18 +725,18 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
     }
 
     # Z design matrix
-    ffk <- nlme::splitFormula(formLongRandom[[k]], "|")[[1]]
-    Zik.fail[[k]] <- data.frame("id" = Zdat.fail[, id], model.matrix(ffk, Zdat.fail))
+    Zik.fail[[k]] <- data.frame("id" = Zdat.fail[, id],
+      .mjoint_new_design(designs$random[[k]], Zdat.fail)$matrix)
 
     # Z design matrix (list)
     Zik.fail.list[[k]] <- by(Zik.fail[[k]], Zik.fail[[k]]$id, function(u) {
-      as.matrix(u[, -1])
+      as.matrix(u[, -1, drop = FALSE])
     })
 
   }
 
   # Flatten list to length = n
-  Zi.fail <- sapply(names(Zik.fail.list[[1]]), function(i) {
+  Zi.fail <- sapply(subject.ids, function(i) {
     as.matrix(Matrix::bdiag(lapply(Zik.fail.list, "[[", i)))
   },
   USE.NAMES = TRUE, simplify = FALSE)
@@ -661,10 +745,19 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
   # Side-stacked identity matrices for calculating Zb
   IW.fail <- by(survdat2, survdat2$id, function(u) {
     do.call("cbind", lapply(1:K, function(i) diag(max(u$tj.ind, 1))))
-  })
+  }, simplify = FALSE)
 
   # Collect together as inputs for EM algorithm
   z <- list(Zi.fail = Zi.fail, Zit.fail = Zit.fail, IW.fail = IW.fail)
+
+  # The R and C++ calculations combine these lists in subject order.
+  subject.lists <- c(l[c("yi", "Xi", "Zi", "Zit", "nik", "Xtyi", "XtZi")],
+                     yik, Xik.list, Zik.list, nik.list,
+                     t[c("V", "survdat2.list")], z)
+  if (!all(vapply(subject.lists, function(x) identical(names(x), subject.ids),
+                  logical(1)))) {
+    stop("Internal subject ordering does not match the supplied subject IDs")
+  }
 
   #*****************************************************
   # Initial values
@@ -725,7 +818,7 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
 
     stepUpdate <- stepEM(theta = theta, l = l, t = t, z = z,
                          nMC = nMC, verbose = verbose, gammaOpt = con$gammaOpt,
-                         pfs = FALSE, type = con$type)
+                         pfs = FALSE, type = con$type, seed = seed)
     theta.new <- stepUpdate$theta.new
     log.lik.new <- stepUpdate$ll
     ll.hx[it] <- log.lik.new
@@ -780,7 +873,7 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
         message("Calculating post model fit statistics...\n")
         postFitCalcs <- stepEM(theta = theta, l = l, t = t, z = z,
                                nMC = nMC, verbose = FALSE, gammaOpt = "NR",
-                               pfs = TRUE, type = con$type)
+                               pfs = TRUE, type = con$type, seed = seed)
       }
       break
     } else {
@@ -793,8 +886,18 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
 
   }
 
+  # Evaluate the likelihood at the coefficients that are returned.
+  if (conv && pfs) {
+    log.lik <- postFitCalcs$ll
+  } else {
+    log.lik <- stepEM(theta = theta, l = l, t = t, z = z,
+                      nMC = nMC, verbose = FALSE, gammaOpt = con$gammaOpt,
+                      pfs = FALSE, type = con$type, likelihood.only = TRUE,
+                      seed = seed)$ll
+  }
+
   # History
-  hx.beta <- sapply(all.iters, function(x) x$beta)
+  hx.beta <- do.call(cbind, lapply(all.iters, function(x) x$beta))
   rownames(hx.beta) <- paste0("long_", rownames(hx.beta))
   hx.gamma <- sapply(all.iters, function(x) x$gamma)
   if ((q + K) == 1) {
@@ -808,7 +911,7 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
   ltri <- lower.tri(theta$D, diag = TRUE)
   rownames(hx.D) <- paste0("D_", row = row(theta$D)[ltri], ",",
                            col = col(theta$D)[ltri])
-  hx.haz <- sapply(all.iters, function(x) x$haz)
+  hx.haz <- do.call(cbind, lapply(all.iters, function(x) x$haz))
   rownames(hx.haz) <- paste0("haz_", seq_len(nrow(hx.haz)))
   hx.sigma2 <- sapply(all.iters, function(x) x$sigma2)
   if (K == 1) {
@@ -838,6 +941,8 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
                    "n" = n, "nk" = nk)
   out$sfit <- sfit
   out$lfit <- lfit
+  out$model.frames <- list(longitudinal = mf.fixed, event = mf.surv)
+  out$designs <- designs
   out$log.lik0 <- log.lik0
   out$log.lik <- log.lik
   out$ll.hx <- ll.hx
@@ -847,9 +952,12 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
     out$Hessian <- postFitCalcs$H
     out$Eb <- postFitCalcs$Eb # Posterior RE means
     out$Vb <- postFitCalcs$Vb # Posterior RE variances
-    out$dmats <- list(l = l, t = t, z = z)
   }
+  # Retain the fitted design matrices for likelihood comparisons, including
+  # when post-fit standard errors were not requested.
+  out$dmats <- list(l = l, t = t, z = z)
   out$call <- Call
+  out["seed"] <- list(seed)
   out$inits <- inits
   out$inits.long <- inits.long
   out$inits.surv <- inits.surv
@@ -870,4 +978,30 @@ mjoint <- function(formLongFixed, formLongRandom, formSurv, data, survData = NUL
   class(out) <- "mjoint"
   invisible(out)
 
+}
+
+# Check calls rather than variable names, including calls inside interactions
+# and transformations. Do not evaluate unsupported terms to identify them.
+.mjoint_check_survival_formula <- function(formula) {
+  unsupported <- c("strata", "offset", "cluster", "tt", "frailty",
+                    "frailty.gamma", "frailty.gaussian", "frailty.t",
+                    "pspline", "ridge")
+  find.calls <- function(expr) {
+    if (missing(expr) || !is.call(expr)) return(character())
+    fun <- expr[[1L]]
+    if (is.call(fun) && is.symbol(fun[[1L]]) &&
+        as.character(fun[[1L]]) %in% c("::", ":::") &&
+        as.character(fun[[2L]]) %in% c("survival", "stats")) {
+      fun <- fun[[3L]]
+    }
+    name <- if (is.symbol(fun)) as.character(fun) else ""
+    c(if (name %in% unsupported) paste0(name, "()"),
+      unlist(lapply(as.list(expr)[-1L], find.calls), use.names = FALSE))
+  }
+  bad <- unique(find.calls(formula[[3L]]))
+  if (length(bad)) {
+    stop("Unsupported survival formula term(s): ", paste(bad, collapse = ", "),
+         ". 'formSurv' supports ordinary baseline covariates only, with one common baseline hazard.",
+         call. = FALSE)
+  }
 }

@@ -15,6 +15,7 @@ mjoint(
   verbose = FALSE,
   pfs = TRUE,
   control = list(),
+  seed = NULL,
   ...
 )
 }
@@ -26,12 +27,14 @@ formula is given (either as a list of length 1 or a formula), then it is
 assumed that a standard univariate joint model is being fitted.}
 
 \item{formLongRandom}{a list of one-sided formulae specifying the model for
-the random effects effects of each longitudinal outcome. The length of the
-list must be equal to \code{formLongFixed}.}
+the random effects of each longitudinal outcome. The length of the
+list must be equal to \code{formLongFixed}. Transformations of time such as
+\code{poly()}, \code{splines::ns()}, \code{splines::bs()}, and \code{scale()}
+retain their fitted basis at event and prediction times. Other transformations
+that depend on the data must support \code{\link[stats]{makepredictcall}}
+or use fixed constants.}
 
-\item{formSurv}{a formula specifying the proportional hazards regression
-model (not including the latent association structure). See
-\code{\link[survival]{coxph}} for examples.}
+\item{formSurv}{A formula specifying the proportional hazards regression model for baseline covariates, with one common baseline hazard. The latent association structure is added separately. The response must be right-censored survival data with at least one observed event. Ordinary covariate terms, including factors, interactions, and unpenalised transformations, are supported. Cox-specific terms \code{strata()}, \code{offset()}, \code{cluster()}, \code{tt()}, \code{frailty()}, \code{pspline()}, and \code{ridge()}, and other penalised terms, are not supported and are rejected before fitting. This also applies when these calls include a package prefix, such as \code{survival::strata()} or \code{stats::offset()}.}
 
 \item{data}{a list of \code{data.frame} objects for each longitudinal outcome
 in which to interpret the variables named in the \code{formLongFixed} and
@@ -40,11 +43,13 @@ multiple longitudinal outcomes with different measurement protocols. If the
 multiple longitudinal outcomes are measured at the same time points for
 each patient, then a \code{data.frame} object can be given instead of a
 \code{list}. It is assumed that each data frame is in long format. \code{tibble}
-objects are automatically converted to plain \code{data.frame} objects.}
+objects are automatically converted to plain \code{data.frame} objects.
+Subject IDs must be non-missing and identify the same subjects in every dataset. Subjects are matched by their ID labels, independently of row order or factor-level order.}
 
 \item{survData}{a \code{data.frame} in which to interpret the variables named
 in the \code{formSurv}. This is optional, and if not given, the required
-data is searched for in \code{data}. Default is \code{survData=NULL}.}
+data is searched for in \code{data}. Default is \code{survData=NULL}.
+If supplied, it must contain exactly one record per subject and the same subject IDs as the longitudinal data. Missing values in variables used by the survival model are not supported.}
 
 \item{timeVar}{a character string indicating the time variable in the linear
 mixed effects model. If there are multiple longitudinal outcomes and the
@@ -148,6 +153,19 @@ required.}
   }}
 
   }}
+
+\item{seed}{an optional non-negative integer used to initialise random-number
+generation once for the whole fit, including post-fit calculations. The
+default, \code{NULL}, uses the current R random-number state as before.
+When a seed is supplied, the previous state is restored on exit, including
+after an error. Repeated fits with the same seed, data, settings, R
+random-number generator, and software versions give the same results.
+Halton integration is deterministic; the seed is also passed to Sobol
+scrambling, where supported by \pkg{randtoolbox}. This argument does not
+control subsequent calls to \code{\link{bootSE}}, \code{\link{dynLong}},
+or \code{\link{dynSurv}}. Restoration uses \code{.Random.seed}; the cached
+normal variate used by \code{normal.kind = "Box-Muller"} is not restored
+(see \code{\link{Random}}).}
 
 \item{...}{options passed to the \code{control} argument.}
 }

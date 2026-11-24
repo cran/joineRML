@@ -1,3 +1,62 @@
+# joineRML 0.4.9
+
+## New features
+
+- Added `nobs()` for the number of subjects. `glance()` now also reports event counts, measurement counts for each longitudinal outcome, the parameter count used by AIC and BIC, and convergence status, including fits without post-fit standard errors.
+- Added `terms()`, `model.frame()`, and `model.matrix()` methods for a selected longitudinal outcome or the event model. New fits retain evaluated model frames and contrasts. `coef()` and `vcov()` can now select matching sets of regression coefficients while preserving their existing default results.
+- Extended `tidy()` with component and outcome labels, an option to return both model components, and exponentiated survival estimates and confidence limits. Both `bootSE` and broom's `boot_se` argument are accepted. Standard errors and test statistics remain on the log-hazard scale when estimates are exponentiated.
+
+- Added `anova()` comparisons for fitted joint models. Likelihood-ratio tests require nested covariate models fitted to the same observations, with unchanged random-effects and association structures. Likelihoods are re-evaluated using common Halton integration points, and p-values are withheld when the statistic is negative or numerically unstable. Use `test = FALSE` for a comparison table without a test (#4).
+
+- `mjoint()` now accepts an optional `seed` argument for reproducible model fitting, including Monte Carlo integration and post-fit calculations. The previous R random-number state is restored when a seed is supplied. The default `seed = NULL` retains the existing behaviour (#5).
+
+## Changes to returned names
+
+- `glance()` now names its residual standard-deviation columns `sigma_1`, `sigma_2`, and so on, replacing the misleading `sigma2_1`, `sigma2_2`, etc. Update scripts that select these columns by name. `summary(fit)$sigma` now uses the outcome names returned by `sigma(fit)`, or `sigma_j` names for unnamed outcomes. The numerical values and stored residual variances in `coef(fit)$sigma2` are unchanged (#62).
+
+## Bug fixes
+
+- Simulated dynamic predictions now sample random effects conditional on each new parameter draw using Gaussian rejection sampling. This replaces the single Metropolis-Hastings update that could retain random effects from the preceding parameter draw and distort predicted values and intervals. The `scale` argument is deprecated and ignored; `max.proposals` limits attempts for each draw, and returned `proposals` and `accept` values describe rejection-sampling efficiency. Failure stops the prediction without discarding parameter draws. The parameter-distribution approximation remains unchanged.
+- Dynamic survival predictions now accumulate hazards between the conditioning and prediction times, avoiding undefined ratios when both unconditional survival probabilities round to zero.
+
+- Random-effects polynomial, spline, and scaled time terms now use the same fitted basis at measurement, event, and prediction times. Older models fitted with inconsistent bases must be refitted; prediction checks now identify this incompatibility.
+- Dynamic predictions now retain the fitted factor levels, contrast matrices, and design-column order for both sub-models. Changing R's contrast options no longer changes predictions from an existing fit, and new factor levels are rejected.
+
+- Simulated dynamic predictions now draw residual variances on the log scale, using the delta method to transform the full joint covariance matrix. This prevents negative residual-variance draws and can change predicted values and intervals. Fitted estimates and reported standard errors are unchanged. Invalid fitted variances, unusable covariance matrices, and numerical overflow or underflow now produce informative errors.
+
+- `mjoint()` now rejects unsupported survival formula terms before fitting, including `strata()`, `offset()`, `cluster()`, `tt()`, frailty terms, and penalised terms. Previously, these could be ignored, cause unclear errors, or produce a model that differed from the specified formula. The survival model supports ordinary baseline covariates with one common baseline hazard, together with the latent association structure.
+
+- Models with a single distinct observed event time now retain the matrix dimensions needed for fitting and the baseline-hazard history.
+- Subject-specific fitted values, residuals, `ranef()`, and `augment()` now explain when posterior random effects are unavailable and advise refitting with `pfs = TRUE` and checking convergence. Population-level fitted values and residuals remain available without post-fit calculations.
+- Parallel bootstrap fitting now stops its R processes on completion or error and preserves existing parallel settings in the calling R session. It uses the `parallel` package directly; `doParallel` and `foreach` are now optional packages used for testing.
+- Declared a minimum `RcppArmadillo` version of 0.12.6.6.0, which provides the thread-control functions used during fitting.
+
+- Corrected residual-scale terminology: summaries now print "Residual standard deviations", and bootstrap output prints "Residual variances". Corrected the documentation for stored variances, simulation inputs, and bootstrap uncertainty. Thanks to @ellessenne for reporting the ambiguity (#62).
+
+- Tidying methods now reject unsupported arguments instead of silently ignoring them. The joineRML methods are used consistently when broom is loaded before or after joineRML. `augment()` matches supplied original data by subject and measurement time, preserving the supplied row order, and rejects changed observations or incompatible observation schedules.
+- Longitudinal and survival records are now matched explicitly by subject ID, independently of row order or factor-level order. Missing IDs, unmatched subject sets, duplicate survival records, and missing survival-model values are rejected before fitting.
+- The default `"sas"` convergence criterion now uses absolute parameter changes consistently. Models can require additional iterations and return different estimates when the previous rule stopped prematurely.
+- Simulated event indicators now preserve censoring for every subject, including the first subject and subjects with infinite event times. Datasets with no events are retained, and `mjoint()` reports clearly that at least one observed event is required.
+- Fitted values and residuals now retain the correct lengths and observation order when subjects have equal numbers of measurements.
+- Bootstrap standard errors and confidence intervals now support models with a single longitudinal fixed-effect coefficient or a single survival association coefficient.
+- Intercept-only longitudinal fixed-effects models now retain the dimensions needed for estimation, coefficient histories, and approximate standard errors.
+- Gompertz survival-time simulation now handles zero subject-specific time slopes using the exponential limit and improves numerical accuracy near zero.
+- The reported joint log-likelihood is now evaluated at the returned coefficients, including when post-fit statistics are omitted or the model has not converged. This also corrects the likelihood used in AIC and BIC. The iteration history continues to record likelihoods before each parameter update.
+- `BIC()`, `summary()`, and `glance()` now consistently use the number of subjects for the BIC penalty. The `nobs` attribute of `logLik()` therefore reports subjects rather than longitudinal measurements.
+- Dynamic survival predictions now reject non-positive or non-finite horizons and non-finite explicit prediction times.
+
+## Website improvements
+
+- The package website now offers light, dark, and automatic colour modes through a navigation-bar selector, with matching colours for R code (#78).
+- The README now displays a GPL-3 licence badge alongside its existing DOI, CRAN, download, package-check, and coverage badges (#79).
+
+## Documentation fixes
+
+- Corrected the technical vignette's empirical-information explanation and standard-error formula, and clarified the corresponding code comment. Numerical calculations are unchanged.
+- Updated the introductory and tidying vignettes with reproducible fitting, data requirements, residual-scale explanations, and worked model comparisons. Updated the technical vignette and website PDF to describe the current convergence criteria, likelihood evaluation, and numerical checks for likelihood-ratio tests.
+- Expanded the tidying vignette with model extraction and table examples using modelsummary and gtsummary. These packages remain optional.
+- Corrected the `tidy()` examples in the broom vignette and help page to use `conf.int = TRUE`, so the returned tables include confidence intervals. Also corrected the vignette's bootstrap example to use `bootSE`. Thanks to @eribul for reporting the confidence-interval issue (#80).
+
 # joineRML 0.4.8
 
 ## Bug fixes
@@ -100,13 +159,13 @@
 
 -   Graeme Hickey taken over the package as creator and maintainer.
 
--   Updates to DESCRIPTION
+-   Updates to DESCRIPTION.
 
--   Updates to Makevars and Makevars.win
+-   Updates to Makevars and Makevars.win.
 
--   Updates to appveyor.yml and .travis.yml settings
+-   Updates to appveyor.yml and .travis.yml settings.
 
--   Updates to .gitignore
+-   Updates to .gitignore.
 
 # joineRML 0.4.2
 
@@ -158,7 +217,7 @@
 
 -   Fixed situation where a tibble might be given as the dataset (#55 @ellessenne).
 
--   Catches errors in bootstrap due to "bad" data and automatically restarts the bootstrap (#57 @ellessenne)
+-   Catches errors in bootstrap due to "bad" data and automatically restarts the bootstrap (#57 @ellessenne).
 
 ## Housekeeping
 

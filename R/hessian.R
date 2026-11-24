@@ -51,11 +51,11 @@ hessian <- function(theta, l, t, z, m) {
 
   # beta
 
-  sbeta <- mapply(function(x, sinv, y, z, b) {
+  sbeta <- Map(function(x, sinv, y, z, b) {
     (t(x) %*% sinv) %*% (y - x %*% beta - z %*% b)
   },
-  x = Xi, sinv = Sigmai.inv, y = yi, z = Zi, b = Eb,
-  SIMPLIFY = TRUE)
+  x = Xi, sinv = Sigmai.inv, y = yi, z = Zi, b = Eb)
+  sbeta <- do.call(cbind, sbeta)
 
   rownames(sbeta) <- names(beta)
 
@@ -131,8 +131,8 @@ hessian <- function(theta, l, t, z, m) {
   for (j in seq_len(ncol(si))) {
     H <- H + tcrossprod(si[, j])
   }
-  # Although RHS term = 0 in theory, in practice with MC integration
-  # not all terms are vanishingly small, so we add it in
+  # Retain the total-score correction: Monte Carlo error and finite convergence
+  # tolerances can leave the total score nonzero at the fitted estimates.
   H <- H - (rowSums(si) %*% t(rowSums(si))) / ncol(si)
   rownames(H) <- colnames(H) <- rownames(si)
 
